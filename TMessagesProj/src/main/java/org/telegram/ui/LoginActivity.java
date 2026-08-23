@@ -3211,7 +3211,10 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 changePhoneCode.settings = settings;
                 req = changePhoneCode;
             } else {
-                ConnectionsManager.getInstance(currentAccount).cleanup(false);
+                // A login slot can retain an unusable DC auth key after a failed local build
+                // or an interrupted login. Reset it before sending auth.sendCode so the
+                // unauthorised request starts with a clean connection.
+                ConnectionsManager.getInstance(currentAccount).cleanup(newAccount);
 
                 TLRPC.TL_auth_sendCode sendCode = new TLRPC.TL_auth_sendCode();
                 sendCode.api_hash = BuildVars.APP_HASH;
@@ -3294,7 +3297,9 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                             needShowAlert(getString(R.string.RestorePasswordNoEmailTitle), getString("CodeExpired", R.string.CodeExpired));
                         } else if (error.text.startsWith("FLOOD_WAIT")) {
                             needShowAlert(getString(R.string.RestorePasswordNoEmailTitle), getString("FloodWait", R.string.FloodWait));
-                        } else if (error.code != -1000) {
+                        } else if (error.code == -1000) {
+                            needShowAlert(getString(R.string.RestorePasswordNoEmailTitle), getString(R.string.ErrorOccurred) + "\nPlease check your internet connection or proxy and try again.");
+                        } else {
                             AlertsCreator.processError(currentAccount, error, LoginActivity.this, req, phoneInputData.phoneNumber);
                         }
                     }
