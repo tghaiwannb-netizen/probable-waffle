@@ -701,21 +701,21 @@ public class LocaleController {
         languagesDict.put(localeInfo.getKey(), localeInfo);
         languagesDict.put("ja", localeInfo);
 
-        // MoGram ships with Simplified Chinese as its first-run default.
-        // The actual Telegram language pack is fetched from Telegram using
-        // the official zh-Hans language code; local Nekogram strings still
-        // fall back to Android's values-zh-rCN resources while it downloads.
+        // MoGram defaults to the bundled Simplified Chinese resources.
+        // Keep this local during cold start: treating a synthetic language as
+        // a remote pack before Telegram's remote-language list is loaded can
+        // make startup ordering unnecessarily fragile. Remote packs remain
+        // available normally from the language settings afterwards.
         localeInfo = new LocaleInfo();
         localeInfo.name = "简体中文";
         localeInfo.nameEnglish = "Chinese (Simplified)";
         localeInfo.shortName = MoGramConfig.DEFAULT_LANGUAGE_PACK;
-        localeInfo.pluralLangCode = "zh_cn";
-        localeInfo.pathToFile = "remote";
+        localeInfo.pluralLangCode = "zh";
+        localeInfo.pathToFile = null;
         localeInfo.builtIn = true;
         languages.add(localeInfo);
         languagesDict.put(localeInfo.getKey(), localeInfo);
         languagesDict.put("zh", localeInfo);
-        languagesDict.put("zh_cn", localeInfo);
 
         loadOtherLanguages();
         if (remoteLanguages.isEmpty()) {

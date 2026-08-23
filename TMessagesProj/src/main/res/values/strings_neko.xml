@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="MoGram" translatable="false">MoGram</string>
     <string name="AppNameNeko" translatable="false">@string/MoGram</string>
     <string name="Nekogram" translatable="false">MoGram</string>
     <string name="NekogramBeta" translatable="false">MoGram Beta</string>

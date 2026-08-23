@@ -75,3 +75,11 @@ MoGram shows a confirmation dialog asking whether to switch to the MoGram offici
 - Parsed all Android string XML files successfully.
 - Checked MoGram resource references and Java brace balance.
 - Full Gradle compilation could not be completed in this environment because the Gradle wrapper distribution (`gradle-9.6.1-bin.zip`) is not cached and the execution container cannot resolve `services.gradle.org`.
+
+## 2026-08-23 startup crash hardening
+
+- Removed the MoGram initializer call from `LaunchActivity.onResume()`.
+- Runs MoGram first-run/Business checks only after the root `DialogsActivity` is resumed and visible.
+- Added per-process deduplication and Activity/window lifecycle guards around the Business state query.
+- Changed first-run Simplified Chinese from a synthetic remote locale to bundled `values-zh-rCN` resources (`zh_cn`) so cold start does not depend on remote language-pack initialization order.
+- The Business Bot behavior, one-time official bot/channel opening, and pinning behavior are otherwise unchanged.

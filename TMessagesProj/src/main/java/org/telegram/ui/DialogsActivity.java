@@ -282,6 +282,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import tw.nekomimi.nekogram.BackButtonMenuRecent;
 import tw.nekomimi.nekogram.forward.ForwardContext;
 import tw.nekomimi.nekogram.NekoConfig;
+import tw.nekomimi.nekogram.mogram.MoGramInitializer;
 import tw.nekomimi.nekogram.forward.SendItemOptions;
 import tw.nekomimi.nekogram.helpers.PasscodeHelper;
 import me.vkryl.android.animator.BoolAnimator;
@@ -7107,6 +7108,16 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     @Override
     public void onResume() {
         super.onResume();
+        // Run MoGram account defaults only after the real root dialogs UI has
+        // resumed. This is later and safer than LaunchActivity.onResume(),
+        // where the navigation stack/window may still be settling.
+        if (!onlySelect && folderId == 0 && communityId == 0 && initialDialogsType == DIALOGS_TYPE_DEFAULT && getParentActivity() instanceof LaunchActivity) {
+            AndroidUtilities.runOnUIThread(() -> {
+                if (getParentActivity() instanceof LaunchActivity && !isPaused) {
+                    MoGramInitializer.maybeRun((LaunchActivity) getParentActivity(), currentAccount);
+                }
+            }, 900);
+        }
         if (dialogStoriesCell != null) {
             dialogStoriesCell.onResume();
         }

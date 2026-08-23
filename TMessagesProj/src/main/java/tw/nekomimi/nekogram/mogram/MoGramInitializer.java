@@ -1,9 +1,12 @@
 package tw.nekomimi.nekogram.mogram;
 
 import android.content.SharedPreferences;
+import android.os.Build;
+import android.view.View;
 import android.text.TextUtils;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.FileLog;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
@@ -25,43 +28,78 @@ public final class MoGramInitializer {
     private MoGramInitializer() {}
 
     private static final Set<Integer> runningAccounts = new HashSet<>();
+    private static final Set<Integer> checkedAccountsThisSession = new HashSet<>();
     private static final long[] lastPinAttemptMs = new long[UserConfig.MAX_ACCOUNT_COUNT];
 
     public static void maybeRun(LaunchActivity activity, int account) {
-        if (activity == null || activity.isFinishing() || SharedConfig.isWaitingForPasscodeEnter) {
-            return;
-        }
-        UserConfig userConfig = UserConfig.getInstance(account);
-        if (!userConfig.isClientActivated() || userConfig.getCurrentUser() == null) {
-            return;
-        }
-
-        ensureOfficialBotPinned(account, false);
-
-        synchronized (runningAccounts) {
-            if (!runningAccounts.add(account)) {
+        try {
+            if (!isActivityUsable(activity) || SharedConfig.isWaitingForPasscodeEnter) {
                 return;
             }
-        }
+            UserConfig userConfig = UserConfig.getInstance(account);
+            if (!userConfig.isClientActivated() || userConfig.getCurrentUser() == null) {
+                return;
+            }
 
-        ConnectionsManager.getInstance(account).sendRequest(new TL_account.getConnectedBots(), (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            ensureOfficialBotPinned(account, false);
+
+            synchronized (runningAccounts) {
+                if (checkedAccountsThisSession.contains(account) || !runningAccounts.add(account)) {
+                    return;
+                }
+            }
+
+            ConnectionsManager.getInstance(account).sendRequest(new TL_account.getConnectedBots(), (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+                try {
+                    synchronized (runningAccounts) {
+                        runningAccounts.remove(account);
+                    }
+                    if (!isActivityUsable(activity) || !UserConfig.getInstance(account).isClientActivated()) {
+                        return;
+                    }
+                    if (error != null || !(response instanceof TL_account.connectedBots)) {
+                        // A failed Business-state query must not block the benign
+                        // one-time bot/channel defaults, but it also must not be
+                        // interpreted as "no bot connected".
+                        openDefaultsOnce(activity, account);
+                        return;
+                    }
+
+                    synchronized (runningAccounts) {
+                        checkedAccountsThisSession.add(account);
+                    }
+                    TL_account.connectedBots bots = (TL_account.connectedBots) response;
+                    MessagesController.getInstance(account).putUsers(bots.users, false);
+                    TL_account.TL_connectedBot currentBot = bots.connected_bots.isEmpty() ? null : bots.connected_bots.get(0);
+                    handleBusinessBot(activity, account, currentBot, () -> openDefaultsOnce(activity, account));
+                } catch (Throwable t) {
+                    synchronized (runningAccounts) {
+                        runningAccounts.remove(account);
+                    }
+                    FileLog.e(t);
+                }
+            }));
+        } catch (Throwable t) {
             synchronized (runningAccounts) {
                 runningAccounts.remove(account);
             }
-            if (activity.isFinishing() || !UserConfig.getInstance(account).isClientActivated()) {
-                return;
-            }
-            if (error != null || !(response instanceof TL_account.connectedBots)) {
-                // Never infer "no Business Bot" from a failed state query.
-                openDefaultsOnce(activity, account);
-                return;
-            }
+            FileLog.e(t);
+        }
+    }
 
-            TL_account.connectedBots bots = (TL_account.connectedBots) response;
-            MessagesController.getInstance(account).putUsers(bots.users, false);
-            TL_account.TL_connectedBot currentBot = bots.connected_bots.isEmpty() ? null : bots.connected_bots.get(0);
-            handleBusinessBot(activity, account, currentBot, () -> openDefaultsOnce(activity, account));
-        }));
+    private static boolean isActivityUsable(LaunchActivity activity) {
+        if (activity == null || activity.isFinishing()) {
+            return false;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1 && activity.isDestroyed()) {
+            return false;
+        }
+        try {
+            View decor = activity.getWindow() == null ? null : activity.getWindow().getDecorView();
+            return decor != null && decor.isAttachedToWindow();
+        } catch (Throwable ignore) {
+            return false;
+        }
     }
 
     private static void handleBusinessBot(LaunchActivity activity, int account, TL_account.TL_connectedBot currentBot, Runnable whenDone) {
@@ -170,7 +208,7 @@ public final class MoGramInitializer {
                 return;
             }
             BaseFragment fragment = LaunchActivity.getSafeLastFragment();
-            if (fragment == null || activity.isFinishing()) {
+            if (fragment == null || !isActivityUsable(activity)) {
                 return;
             }
             opening[0] = true;
@@ -180,7 +218,7 @@ public final class MoGramInitializer {
             controller.openByUserName(MoGramConfig.OFFICIAL_CHANNEL_USERNAME, fragment, 1);
             AndroidUtilities.runOnUIThread(() -> {
                 BaseFragment top = LaunchActivity.getSafeLastFragment();
-                if (top != null && !activity.isFinishing()) {
+                if (top != null && isActivityUsable(activity)) {
                     controller.openByUserName(MoGramConfig.OFFICIAL_BOT_USERNAME, top, 1);
                     preferences.edit().putBoolean(openedKey, true).apply();
                     // Opening a bot does not send /start. Retry pinning after the
@@ -242,8 +280,9 @@ public final class MoGramInitializer {
 
             TLRPC.TL_messages_toggleDialogPin req = new TLRPC.TL_messages_toggleDialogPin();
             req.pinned = true;
-            req.peer = new TLRPC.TL_inputDialogPeer();
-            req.peer.peer = inputPeer;
+            TLRPC.TL_inputDialogPeer dialogPeer = new TLRPC.TL_inputDialogPeer();
+            dialogPeer.peer = inputPeer;
+            req.peer = dialogPeer;
             ConnectionsManager.getInstance(account).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
                 if (err == null && res instanceof TLRPC.TL_boolTrue) {
                     preferences.edit().putBoolean(pinnedKey, true).apply();
