@@ -46,8 +46,12 @@ public class BuildVars {
     public static boolean SUPPORTS_PASSKEYS = false;
 
     static {
-        APP_ID = Extra.APP_ID;
-        APP_HASH = Extra.APP_HASH;
+        // Keep the bundled API configuration when local.properties is empty.
+        // A zero/blank override makes auth.sendCode unusable on local builds.
+        if (Extra.APP_ID > 0 && Extra.APP_HASH != null && !Extra.APP_HASH.isEmpty()) {
+            APP_ID = Extra.APP_ID;
+            APP_HASH = Extra.APP_HASH;
+        }
         PLAYSTORE_APP_URL = "https://nekogram.app/download";
         if (ApplicationLoader.applicationContext != null) {
             SharedPreferences sharedPreferences = ApplicationLoader.applicationContext.getSharedPreferences("systemConfig", Context.MODE_PRIVATE);
